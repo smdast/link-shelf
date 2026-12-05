@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Button, Dialog, Glass, Input, Modal, SearchField, Select, SidebarInset, SidebarProvider, SidebarTrigger } from 'glisse';
+import {
+  Button, Dialog, Glass, Input, Modal, SearchField, Select, SidebarInset,
+  SidebarProvider, SidebarTrigger, Toolbar,
+} from 'glisse';
 import { FolderActions, FolderEditor, FolderSidebar, folderPath } from './folders.jsx';
 import { Icon } from './icons.jsx';
 import { database, deleteFolder, deleteLink, fetchLinkMetadata, imageUrl, listFolders, listLinks, saveLink, webUrl } from './links.js';
@@ -167,6 +170,33 @@ function LinkEditor({ link, folders, onClose, onSaved }) {
   );
 }
 
+function ShelfToolbar({ folders, filter, search, disabled, onSelect, onSearch, onAdd }) {
+  return (
+    <Toolbar
+      className="shelf-toolbar"
+      aria-label="リンク操作"
+      items={[
+        <div className="toolbar-folders">
+          <SidebarTrigger size="lg" aria-label="フォルダーツリーを開閉">ツリー</SidebarTrigger>
+          <Select
+            aria-label="表示するフォルダー"
+            size="lg"
+            value={filter}
+            onValueChange={onSelect}
+            items={[
+              { value: 'all', label: 'すべてのリンク' },
+              { value: 'unfiled', label: 'フォルダーなし' },
+              ...folders,
+            ]}
+          />
+        </div>,
+        <SearchField aria-label="リンクを検索" size="lg" value={search} onValueChange={onSearch} maxLength={120} placeholder="サイト名・説明文・URLで検索" />,
+        <Button size="lg" variant="filled" icon={<Icon name="plus" />} onClick={onAdd} disabled={disabled}>リンクを追加</Button>,
+      ]}
+    />
+  );
+}
+
 function App() {
   const [userId, setUserId] = useState(null);
   const [folders, setFolders] = useState([]);
@@ -189,8 +219,7 @@ function App() {
   const foldersById = useMemo(() => new Map([...folders].sort((a, b) => a.name.localeCompare(b.name, 'ja')).map((folder) => [folder.id, folder])), [folders]);
   const selectedFolder = foldersById.get(filter);
   const ownFolderSelected = Boolean(selectedFolder && selectedFolder.owner_id === userId);
-  const ownFolderOptions = [...foldersById.values()]
-    .filter((folder) => folder.owner_id === userId)
+  const folderOptions = [...foldersById.values()]
     .map((folder) => ({ value: folder.id, label: folderPath(folder.id, foldersById) }))
     .sort((a, b) => a.label.localeCompare(b.label, 'ja'));
   const searchTerm = search.trim();
@@ -340,17 +369,19 @@ function App() {
         <SidebarInset>
           <section className="shelf" aria-labelledby="shelf-title" aria-busy={loading}>
             <header className="shelf-header">
-              <div className="shelf-heading">
-                {database && <SidebarTrigger aria-label="フォルダーツリーを開閉">フォルダー</SidebarTrigger>}
-                <h2 id="shelf-title">{selectedFolder?.name ?? (filter === 'unfiled' ? 'フォルダーなし' : '共有リンク')}</h2>
-              </div>
-              <Button variant="filled" size="lg" icon={<Icon name="plus" />} onClick={() => setEditor({ folder_id: ownFolderSelected ? filter : null })} disabled={!database || (loading && links.length === 0) || (loadError && links.length === 0)}>リンクを追加</Button>
+              <h2 id="shelf-title">{selectedFolder?.name ?? (filter === 'unfiled' ? 'フォルダーなし' : '共有リンク')}</h2>
+              {ownFolderSelected && <FolderActions folder={selectedFolder} onAddChild={(folder) => setFolderEditor({ parent_id: folder.id })} onEdit={setFolderEditor} onDelete={(folder) => openDelete('folder', folder)} />}
             </header>
             {database && (
-              <div className="shelf-tools">
-                <SearchField aria-label="リンクを検索" size="lg" value={search} onValueChange={changeSearch} maxLength={120} placeholder="サイト名・説明文・URLで検索" />
-                {ownFolderSelected && <FolderActions folder={selectedFolder} onAddChild={(folder) => setFolderEditor({ parent_id: folder.id })} onEdit={setFolderEditor} onDelete={(folder) => openDelete('folder', folder)} />}
-              </div>
+              <ShelfToolbar
+                folders={folderOptions}
+                filter={filter}
+                search={search}
+                disabled={(loading || loadError) && links.length === 0}
+                onSelect={changeFilter}
+                onSearch={changeSearch}
+                onAdd={() => setEditor({ folder_id: selectedFolder?.id ?? null })}
+              />
             )}
             {foldersError && <div className="folder-error"><p role="alert">フォルダーを読み込めませんでした。</p><Button size="sm" onClick={() => loadFolderList()}>再読み込み</Button></div>}
             <p className="feedback" role="status">{status}</p>
@@ -367,7 +398,7 @@ function App() {
               <Glass className="empty-state">
                 <span className="empty-icon"><Icon name="link" size={27} /></span>
                 <h3>{!database ? '接続設定が必要です' : loading ? 'リンクを読み込み中…' : searchTerm ? '検索に一致するリンクがありません' : 'まだリンクはありません'}</h3>
-                <p>{!database ? 'Supabase の接続後にリンクを共有できます。' : !loading && !searchTerm && (filter === 'all' || ownFolderSelected) ? '「リンクを追加」から最初のサイトを登録できます。' : null}</p>
+                <p>{!database ? 'Supabase の接続後にリンクを共有できます。' : !loading && !searchTerm ? '「リンクを追加」から最初のサイトを登録できます。' : null}</p>
               </Glass>
             )}
 
@@ -384,7 +415,7 @@ function App() {
         </SidebarInset>
       </SidebarProvider>
 
-      {editor && <LinkEditor link={editor} folders={ownFolderOptions} onClose={() => setEditor(null)} onSaved={didSave} />}
+      {editor && <LinkEditor link={editor} folders={folderOptions} onClose={() => setEditor(null)} onSaved={didSave} />}
       {folderEditor && <FolderEditor folder={folderEditor} parentPath={!folderEditor.id && folderPath(folderEditor.parent_id, foldersById)} onClose={() => setFolderEditor(null)} onSaved={didSaveFolder} />}
       {removing && (
         <Dialog
