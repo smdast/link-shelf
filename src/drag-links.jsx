@@ -7,15 +7,33 @@ import { SidebarMenuButton, useSidebar } from 'glisse';
 import { Icon } from './icons.jsx';
 
 const measuring = { droppable: { strategy: MeasuringStrategy.Always } };
-const hold = { activationConstraint: { delay: 350, tolerance: 8 } };
+const mouseHold = { activationConstraint: { delay: 250, tolerance: 18 } };
+const touchHold = { activationConstraint: { delay: 320, tolerance: 14 } };
 const keyboard = { keyboardCodes: { start: ['Space'], end: ['Space'], cancel: ['Escape'] } };
+const previewModifiers = [({ activatorEvent, draggingNodeRect, transform }) => {
+  const point = activatorEvent?.touches?.[0] ?? activatorEvent;
+  if (!draggingNodeRect || !Number.isFinite(point?.clientX)) return transform;
+  return {
+    ...transform,
+    x: transform.x + point.clientX - draggingNodeRect.left,
+    y: transform.y + point.clientY - draggingNodeRect.top,
+  };
+}];
+
+function rowAtPoint(x, y) {
+  const hit = document.elementFromPoint(x, y);
+  const direct = hit?.closest('[data-folder-drop]');
+  const menu = hit?.closest('.folder-row-menu');
+  const disclosure = hit?.closest('.lg-sidebar-menu-disclosure');
+  return direct ?? menu?.querySelector('[data-folder-drop]')
+    ?? disclosure?.closest('.folder-branch')?.querySelector(':scope > .folder-row-menu > [data-folder-drop]');
+}
 
 function folderCollision(args) {
-  const targets = args.droppableContainers.filter(({ data }) => data.current.folderId !== args.active.data.current.link.folder_id);
-  if (!args.pointerCoordinates) return rectIntersection({ ...args, droppableContainers: targets });
+  if (!args.pointerCoordinates) return rectIntersection(args);
   const { x, y } = args.pointerCoordinates;
-  const row = document.elementFromPoint(x, y)?.closest('[data-folder-drop]');
-  const target = targets.find(({ id }) => id === row?.dataset.folderDrop);
+  const row = rowAtPoint(x, y);
+  const target = args.droppableContainers.find(({ id }) => id === row?.dataset.folderDrop);
   return target ? [{ id: target.id }] : [];
 }
 
@@ -23,13 +41,18 @@ export function LinkDragContext({ children, onMove }) {
   const sidebar = useSidebar();
   const [dragged, setDragged] = useState(null);
   const clickGuard = useRef(null);
+  const releasePoint = useRef(null);
+  const releaseListeners = useRef(null);
   const sensors = useSensors(
-    useSensor(MouseSensor, hold),
-    useSensor(TouchSensor, hold),
+    useSensor(MouseSensor, mouseHold),
+    useSensor(TouchSensor, touchHold),
     useSensor(KeyboardSensor, keyboard),
   );
 
-  useEffect(() => () => clickGuard.current?.(), []);
+  useEffect(() => () => {
+    clickGuard.current?.();
+    releaseListeners.current?.();
+  }, []);
 
   function start({ active, activatorEvent }) {
     const anchor = activatorEvent.target.closest?.('a[data-draggable-link]');
@@ -48,6 +71,18 @@ export function LinkDragContext({ children, onMove }) {
       clickGuard.current = release;
       window.addEventListener('click', blockClick, true);
       window.addEventListener('pointerdown', release, { capture: true, once: true });
+
+      const captureRelease = (event) => {
+        const point = event.changedTouches?.[0] ?? event;
+        releasePoint.current = { folder: rowAtPoint(point.clientX, point.clientY)?.dataset.folderValue };
+      };
+      window.addEventListener('mouseup', captureRelease, true);
+      window.addEventListener('touchend', captureRelease, true);
+      releaseListeners.current = () => {
+        window.removeEventListener('mouseup', captureRelease, true);
+        window.removeEventListener('touchend', captureRelease, true);
+        releaseListeners.current = null;
+      };
     }
     setDragged(active.data.current.link);
     if (sidebar.isMobile) sidebar.setOpenMobile(true);
@@ -55,13 +90,17 @@ export function LinkDragContext({ children, onMove }) {
   }
 
   function clear() {
+    releasePoint.current = null;
+    releaseListeners.current?.();
     setDragged(null);
     if (sidebar.isMobile) sidebar.setOpenMobile(false);
   }
 
   function drop({ active, over }) {
+    const target = releasePoint.current;
+    const folderId = target ? (target.folder === 'unfiled' ? null : target.folder) : over?.data.current.folderId;
     clear();
-    if (over) onMove(active.data.current.link, over.data.current.folderId);
+    if (folderId !== undefined) onMove(active.data.current.link, folderId);
   }
 
   return (
@@ -83,7 +122,7 @@ export function LinkDragContext({ children, onMove }) {
       }}
     >
       {children}
-      <DragOverlay dropAnimation={null} style={{ pointerEvents: 'none' }}>
+      <DragOverlay dropAnimation={null} modifiers={previewModifiers} style={{ pointerEvents: 'none' }}>
         {dragged && <div className="drag-preview"><Icon name="link" /><span>{dragged.title}</span></div>}
       </DragOverlay>
     </DndContext>
@@ -105,6 +144,7 @@ export function LinkAnchor({ link, url, movable, children }) {
       href={url}
       rel="noreferrer"
       draggable={movable ? false : undefined}
+      onDragStart={movable ? (event) => event.preventDefault() : undefined}
       data-draggable-link={movable || undefined}
       data-dragging={isDragging || undefined}
       aria-label={`${link.title}を開く`}
@@ -115,17 +155,26 @@ export function LinkAnchor({ link, url, movable, children }) {
   );
 }
 
-export function FolderDropRow({ value, name, visible = true, children }) {
+export function FolderDropRow({ value, name, visible = true, hasMenu, onExpand, children }) {
   const id = `folder-${value}`;
   const folderId = value === 'unfiled' ? null : value;
   const { active, setNodeRef, isOver } = useDroppable({ id, data: { folderId, name }, disabled: !visible });
   const canMoveHere = active && active.data.current.link.folder_id !== folderId;
+
+  useEffect(() => {
+    if (!isOver || !onExpand) return;
+    const timeout = window.setTimeout(onExpand, 450);
+    return () => window.clearTimeout(timeout);
+  }, [isOver, onExpand]);
+
   return (
     <SidebarMenuButton
       ref={setNodeRef}
       value={value}
       title={name}
-      data-folder-drop={id}
+      aria-haspopup={hasMenu ? 'menu' : undefined}
+      data-folder-drop={visible ? id : undefined}
+      data-folder-value={visible ? value : undefined}
       data-drop-ready={canMoveHere || undefined}
       data-drop-over={canMoveHere && isOver || undefined}
     >

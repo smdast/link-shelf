@@ -47,13 +47,17 @@ a { color: inherit; }
 .shelf-toolbar button[aria-pressed="true"] { outline: 1px solid var(--mark); outline-offset: -1px; }
 .folder-sidebar-header { display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
 .folder-sidebar-header h2 { margin: 0; padding-inline-start: 4px; font-size: 0.95rem; }
+.folder-sidebar .folder-scroll { min-width: 0; overflow: hidden auto; scrollbar-width: none; }
+.folder-sidebar .folder-scroll::-webkit-scrollbar { display: none; }
 .folder-tree .folder-children { margin: 0; padding: 0; border: 0; }
 .folder-tree > .folder-branch:nth-child(3) { margin-top: 7px; }
-.folder-tree .folder-branch > .lg-sidebar-menu-button { padding-inline-start: calc(8px + var(--folder-depth) * 10px); }
+.folder-row-menu { min-width: 0; }
+.folder-tree .folder-row-menu > .lg-sidebar-menu-button { padding-inline-start: calc(8px + var(--folder-depth) * 10px); }
+.folder-branch:has(> .lg-sidebar-menu-disclosure) > .folder-row-menu > .lg-sidebar-menu-button { padding-inline-end: 30px; }
 .folder-tree .lg-sidebar-menu-button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folder-tree [data-drop-ready="true"] { outline: 1px dashed var(--mark); outline-offset: -2px; }
 .folder-tree [data-drop-over="true"] { outline: 2px solid var(--mark); background: var(--lg-sidebar-selection); }
-.folder-actions, .folder-error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.folder-error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .folder-error { font-size: 0.89rem; color: var(--muted); }
 .feedback { margin: 0; color: var(--mark); font-size: 0.9rem; }
 .feedback:not(:empty) { margin-top: 12px; }
@@ -100,6 +104,7 @@ a { color: inherit; }
 .link-folder svg { flex: none; }
 .card-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: auto; padding: 0 15px 12px; }
 .link-target[data-draggable-link] { -webkit-touch-callout: none; user-select: none; }
+.link-target[data-draggable-link]:active { cursor: grab; }
 .link-target[data-dragging="true"] { cursor: grabbing; opacity: 0.75; }
 @container link-card (max-width: 175px) {
   .link-summary { gap: 7px; padding: 10px; }

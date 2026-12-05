@@ -4,7 +4,7 @@ import {
   Button, Dialog, Glass, Input, Menu, Modal, SearchField, SidebarInset,
   SidebarProvider, SidebarTrigger, Toolbar,
 } from 'glisse';
-import { FolderActions, FolderEditor, FolderSidebar, folderPath } from './folders.jsx';
+import { FolderEditor, FolderSidebar, folderPath } from './folders.jsx';
 import { LinkAnchor, LinkDragContext } from './drag-links.jsx';
 import { Icon } from './icons.jsx';
 import { database, deleteFolder, deleteLink, fetchLinkMetadata, imageUrl, listFolders, listLinks, saveLink, webUrl } from './links.js';
@@ -228,7 +228,6 @@ function App() {
 
   const foldersById = useMemo(() => new Map([...folders].sort((a, b) => a.name.localeCompare(b.name, 'ja')).map((folder) => [folder.id, folder])), [folders]);
   const selectedFolder = foldersById.get(filter);
-  const ownFolderSelected = Boolean(selectedFolder && selectedFolder.owner_id === userId);
   const searchTerm = search.trim();
 
   async function loadFolderList(signal) {
@@ -372,7 +371,11 @@ function App() {
         setFolders((current) => current.filter((folder) => folder.id !== item.id).map((folder) => (
           folder.parent_id === item.id ? { ...folder, parent_id: null } : folder
         )));
-        changeFilter('all');
+        if (filter === item.id) changeFilter('all');
+        else {
+          resetResults();
+          setRefreshCount((count) => count + 1);
+        }
         setStatus('フォルダーを削除しました。リンクは「フォルダーなし」に移動しました。');
       } else {
         await deleteLink(item.id);
@@ -392,12 +395,24 @@ function App() {
       <div className="backdrop" data-glisse-backdrop aria-hidden="true" />
       <SidebarProvider className="shelf-layout" shortcut={false}>
         <LinkDragContext onMove={moveLink}>
-          {database && <FolderSidebar foldersById={foldersById} filter={filter} loading={foldersLoading} onSelect={changeFilter} onAdd={() => setFolderEditor({})} />}
+          {database && (
+            <FolderSidebar
+              foldersById={foldersById}
+              filter={filter}
+              userId={userId}
+              loading={foldersLoading}
+              loadError={foldersError}
+              onRetry={() => loadFolderList()}
+              onSelect={changeFilter}
+              onAdd={(parentId) => setFolderEditor({ parent_id: parentId })}
+              onEdit={setFolderEditor}
+              onDelete={(folder) => openDelete('folder', folder)}
+            />
+          )}
           <SidebarInset>
             <section className="shelf" aria-labelledby="shelf-title" aria-busy={loading}>
               <header className="shelf-header">
                 <h1 id="shelf-title">{selectedFolder?.name ?? (filter === 'unfiled' ? 'フォルダーなし' : '共有リンク')}</h1>
-                {ownFolderSelected && <FolderActions folder={selectedFolder} editing={editing} onAddChild={(folder) => setFolderEditor({ parent_id: folder.id })} onEdit={setFolderEditor} onDelete={(folder) => openDelete('folder', folder)} />}
               </header>
               {database && (
                 <ShelfToolbar
@@ -411,7 +426,6 @@ function App() {
                   onAdd={() => setEditor({ folder_id: selectedFolder?.id ?? null })}
                 />
               )}
-              {foldersError && <div className="folder-error"><p role="alert">フォルダーを読み込めませんでした。</p><Button size="sm" onClick={() => loadFolderList()}>再読み込み</Button></div>}
               <p className="feedback" role="status">{status}</p>
 
               {links.length > 0 && (

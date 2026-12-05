@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  Button, Input, Modal, Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent,
+  Button, ContextMenu, Input, Modal, Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent,
   SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub, useSidebar,
 } from 'glisse';
 import { Icon } from './icons.jsx';
@@ -21,35 +21,35 @@ export function folderPath(id, foldersById) {
   return [...folderTrail(id, foldersById).values()].reverse().join(' / ');
 }
 
-function FolderBranches({ parentId, depth, childrenByParent, collapsed, onToggle, visible = true }) {
-  return (
-    (childrenByParent.get(parentId) ?? []).map((folder) => {
-      const hasChildren = childrenByParent.has(folder.id);
-      const expanded = !collapsed.has(folder.id);
-      return (
-        <SidebarMenuItem
-          key={folder.id}
-          className="folder-branch"
-          style={{ '--folder-depth': Math.min(depth, 6) }}
-          collapsible={hasChildren}
-          open={expanded}
-          onOpenChange={(expanded) => onToggle(folder.id, expanded)}
-        >
-          <FolderDropRow value={folder.id} name={folder.name} visible={visible}>
+function FolderBranches({ parentId, depth, childrenByParent, collapsed, onToggle, folderMenu, visible = true }) {
+  return (childrenByParent.get(parentId) ?? []).map((folder) => {
+    const hasChildren = childrenByParent.has(folder.id);
+    const expanded = !collapsed.has(folder.id);
+    return (
+      <SidebarMenuItem
+        key={folder.id}
+        className="folder-branch"
+        style={{ '--folder-depth': Math.min(depth, 6) }}
+        collapsible={hasChildren}
+        open={expanded}
+        onOpenChange={(open) => onToggle(folder.id, open)}
+      >
+        <ContextMenu className="folder-row-menu" aria-label={`${folder.name}のフォルダー操作`} items={folderMenu(folder)}>
+          <FolderDropRow value={folder.id} name={folder.name} visible={visible} hasMenu onExpand={hasChildren && !expanded ? () => onToggle(folder.id, true) : undefined}>
             <Icon name="folder" /><span>{folder.name}</span>
           </FolderDropRow>
-          {hasChildren && (
-            <SidebarMenuSub className="folder-children">
-              <FolderBranches parentId={folder.id} depth={depth + 1} childrenByParent={childrenByParent} collapsed={collapsed} onToggle={onToggle} visible={visible && expanded} />
-            </SidebarMenuSub>
-          )}
-        </SidebarMenuItem>
-      );
-    })
-  );
+        </ContextMenu>
+        {hasChildren && (
+          <SidebarMenuSub className="folder-children">
+            <FolderBranches parentId={folder.id} depth={depth + 1} childrenByParent={childrenByParent} collapsed={collapsed} onToggle={onToggle} folderMenu={folderMenu} visible={visible && expanded} />
+          </SidebarMenuSub>
+        )}
+      </SidebarMenuItem>
+    );
+  });
 }
 
-export function FolderSidebar({ foldersById, filter, loading, onSelect, onAdd }) {
+export function FolderSidebar({ foldersById, filter, userId, loading, loadError, onRetry, onSelect, onAdd, onEdit, onDelete }) {
   const { isMobile, setOpenMobile } = useSidebar();
   const [collapsed, setCollapsed] = useState(() => new Set());
   const childrenByParent = new Map();
@@ -77,41 +77,41 @@ export function FolderSidebar({ foldersById, filter, loading, onSelect, onAdd })
     });
   }
 
+  function fromSidebar(action) {
+    if (isMobile) setOpenMobile(false);
+    action();
+  }
+
+  function folderMenu(folder) {
+    const items = [{ label: '子フォルダーを作成', icon: <Icon name="folderPlus" />, onSelect: () => fromSidebar(() => onAdd(folder.id)) }];
+    if (folder.owner_id === userId) {
+      items.push(
+        { label: 'フォルダー名を変更', icon: <Icon name="edit" />, onSelect: () => fromSidebar(() => onEdit(folder)) },
+        { label: 'フォルダーを削除', icon: <Icon name="trash" />, destructive: true, onSelect: () => fromSidebar(() => onDelete(folder)) },
+      );
+    }
+    return items;
+  }
+
   return (
     <Sidebar aria-label="フォルダーツリー" className="folder-sidebar" value={filter} onValueChange={onSelect}>
       <SidebarHeader className="folder-sidebar-header">
         <h2>フォルダー</h2>
-        <Button size="sm" icon={<Icon name="plus" />} aria-label="フォルダーを作成" onClick={() => {
-          if (isMobile) setOpenMobile(false);
-          onAdd();
-        }} title="フォルダーを作成" disabled={loading} />
+        <Button size="sm" icon={<Icon name="plus" />} aria-label="フォルダーを作成" onClick={() => fromSidebar(() => onAdd(null))} title="フォルダーを作成" disabled={loading} />
       </SidebarHeader>
-      <SidebarContent>
+      <SidebarContent className="folder-scroll">
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu className="folder-tree">
               <SidebarMenuItem><SidebarMenuButton value="all"><Icon name="stack" /><span>すべてのリンク</span></SidebarMenuButton></SidebarMenuItem>
               <SidebarMenuItem><FolderDropRow value="unfiled" name="フォルダーなし"><Icon name="link" /><span>フォルダーなし</span></FolderDropRow></SidebarMenuItem>
-              <FolderBranches parentId={null} depth={0} childrenByParent={childrenByParent} collapsed={collapsed} onToggle={toggleFolder} />
+              <FolderBranches parentId={null} depth={0} childrenByParent={childrenByParent} collapsed={collapsed} onToggle={toggleFolder} folderMenu={folderMenu} />
             </SidebarMenu>
+            {loadError && <div className="folder-error"><p role="alert">フォルダーを読み込めませんでした。</p><Button size="sm" onClick={onRetry}>再読み込み</Button></div>}
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
     </Sidebar>
-  );
-}
-
-export function FolderActions({ folder, editing, onAddChild, onEdit, onDelete }) {
-  return (
-    <div className="folder-actions">
-      <Button icon={<Icon name="folderPlus" />} aria-label="子フォルダーを作成" title="子フォルダーを作成" onClick={() => onAddChild(folder)} />
-      {editing && (
-        <>
-          <Button icon={<Icon name="edit" />} aria-label={`${folder.name}の名前を変更`} title="フォルダー名を変更" onClick={() => onEdit(folder)} />
-          <Button icon={<Icon name="trash" />} aria-label={`${folder.name}フォルダーを削除`} title="フォルダーを削除" onClick={() => onDelete(folder)} />
-        </>
-      )}
-    </div>
   );
 }
 
