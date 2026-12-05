@@ -8,7 +8,7 @@ export const database = projectUrl && publishableKey
   : null;
 
 const linkFields = 'id,title,url,icon_url,description,folder_id,owner_id';
-const folderFields = 'id,name,owner_id';
+const folderFields = 'id,name,parent_id,owner_id';
 const pageSize = 24;
 
 export function webUrl(value) {
@@ -43,10 +43,13 @@ export async function fetchLinkMetadata(href, signal) {
   };
 }
 
-export async function listLinks(folder, before, signal) {
-  let query = database.from('links').select(linkFields).order('id', { ascending: false }).limit(pageSize + 1);
-  if (folder === 'unfiled') query = query.is('folder_id', null);
-  else if (folder !== 'all') query = query.eq('folder_id', folder);
+export async function listLinks(folder, term, before, signal) {
+  const unfiled = folder === 'unfiled';
+  const folderId = folder === 'all' || unfiled ? null : folder;
+  const table = term ? database.rpc('search_links', { search_term: term, in_folder: folderId, only_unfiled: unfiled }) : database.from('links');
+  let query = table.select(linkFields).order('id', { ascending: false }).limit(pageSize + 1);
+  if (!term && unfiled) query = query.is('folder_id', null);
+  if (!term && folderId) query = query.eq('folder_id', folderId);
   if (before != null) query = query.lt('id', before);
   if (signal) query = query.abortSignal(signal);
   const { data, error } = await query;
@@ -94,6 +97,9 @@ async function deleteRecord(tableName, id) {
 }
 
 export const saveLink = (id, fields) => saveRecord('links', linkFields, id, fields);
-export const saveFolder = (id, name) => saveRecord('folders', folderFields, id, { name });
+export function saveFolder(folder, name) {
+  const fields = folder.id ? { name } : { name, parent_id: folder.parent_id ?? null };
+  return saveRecord('folders', folderFields, folder.id, fields);
+}
 export const deleteLink = (id) => deleteRecord('links', id);
 export const deleteFolder = (id) => deleteRecord('folders', id);

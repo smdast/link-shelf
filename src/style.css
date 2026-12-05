@@ -98,12 +98,24 @@ a { color: inherit; }
 .hero-art span:nth-child(2) { top: 43%; left: 22%; }
 .hero-art span:nth-child(3) { top: 59%; left: 28%; }
 
-.shelf { margin-top: clamp(32px, 5vw, 54px); }
+.shelf-layout {
+  --lg-sidebar-width: 234px;
+  --lg-sidebar-selection: light-dark(#2e685227, #a7dfcc25);
+  min-height: 300px;
+  margin-top: clamp(28px, 4vw, 46px);
+}
+.shelf-layout:has(> .lg-sidebar[data-state="expanded"]:not([data-mobile])) .shelf { padding-inline-start: 20px; }
 .shelf-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px; }
-.shelf h2 { display: flex; align-items: center; gap: 12px; font-size: clamp(1.17rem, 3vw, 1.55rem); margin: 0; letter-spacing: -0.025em; }
-.shelf h2 svg { color: var(--mark); }
-.folder-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin: 17px 0 0; }
-.folder-bar select { max-width: min(100%, 310px); text-overflow: ellipsis; }
+.shelf-heading, .shelf-tools { display: flex; min-width: 0; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
+.shelf-heading h2 { min-width: 0; margin: 0; font-size: clamp(1.17rem, 3vw, 1.55rem); letter-spacing: -0.025em; overflow-wrap: anywhere; }
+.shelf-tools { margin-top: 16px; }
+.shelf-tools .lg-input, .shelf-tools .lg-input-wrap { width: min(100%, 330px); }
+.folder-sidebar-header { display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
+.folder-sidebar-header h2 { margin: 0; padding-inline-start: 4px; font-size: 0.95rem; }
+.folder-tree .folder-children { margin: 0; padding: 0; border: 0; }
+.folder-tree > .folder-branch:nth-child(3) { margin-top: 7px; }
+.folder-tree .folder-branch > .lg-sidebar-menu-button { padding-inline-start: calc(8px + var(--folder-depth) * 10px); }
+.folder-tree .lg-sidebar-menu-button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folder-actions, .folder-error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .folder-error { font-size: 0.89rem; color: var(--muted); }
 .feedback { margin: 0; color: var(--mark); font-size: 0.9rem; }

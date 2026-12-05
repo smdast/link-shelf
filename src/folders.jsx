@@ -1,34 +1,115 @@
-import { useState } from 'react';
-import { Button, Input, Modal, Select } from 'glisse';
+import { useEffect, useState } from 'react';
+import {
+  Button, Input, Modal, Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent,
+  SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub, useSidebar,
+} from 'glisse';
 import { Icon } from './icons.jsx';
 import { saveFolder } from './links.js';
 
-export function folderOptions(folders) {
-  return folders.map((folder) => ({ value: folder.id, label: folder.name }));
+function folderTrail(id, foldersById) {
+  const ancestors = new Map();
+  let folder = foldersById.get(id);
+  while (folder && !ancestors.has(folder.id)) {
+    ancestors.set(folder.id, folder.name);
+    folder = foldersById.get(folder.parent_id);
+  }
+  return ancestors;
 }
 
-export function FolderBar({ folders, filter, selected, mine, loading, onSelect, onAdd, onEdit, onDelete }) {
+export function folderPath(id, foldersById) {
+  return [...folderTrail(id, foldersById).values()].reverse().join(' / ');
+}
+
+function FolderBranches({ parentId, depth, childrenByParent, collapsed, onToggle }) {
   return (
-    <div className="folder-bar">
-      <Select
-        aria-label="表示するフォルダー"
-        size="lg"
-        value={filter}
-        onValueChange={onSelect}
-        items={[{ value: 'all', label: 'すべてのリンク' }, { value: 'unfiled', label: 'フォルダーなし' }, ...folderOptions(folders)]}
-      />
-      {mine && (
-        <div className="folder-actions">
-          <Button icon={<Icon name="edit" />} aria-label={`${selected.name}の名前を変更`} onClick={() => onEdit(selected)} />
-          <Button icon={<Icon name="trash" />} aria-label={`${selected.name}フォルダーを削除`} onClick={() => onDelete(selected)} />
-        </div>
-      )}
-      <Button size="lg" icon={<Icon name="folder" />} onClick={onAdd} disabled={loading}>フォルダーを作成</Button>
+    (childrenByParent.get(parentId) ?? []).map((folder) => {
+      const hasChildren = childrenByParent.has(folder.id);
+      return (
+        <SidebarMenuItem
+          key={folder.id}
+          className="folder-branch"
+          style={{ '--folder-depth': Math.min(depth, 6) }}
+          collapsible={hasChildren}
+          open={!collapsed.has(folder.id)}
+          onOpenChange={(expanded) => onToggle(folder.id, expanded)}
+        >
+          <SidebarMenuButton value={folder.id} title={folder.name}>
+            <Icon name="folder" /><span>{folder.name}</span>
+          </SidebarMenuButton>
+          {hasChildren && (
+            <SidebarMenuSub className="folder-children">
+              <FolderBranches parentId={folder.id} depth={depth + 1} childrenByParent={childrenByParent} collapsed={collapsed} onToggle={onToggle} />
+            </SidebarMenuSub>
+          )}
+        </SidebarMenuItem>
+      );
+    })
+  );
+}
+
+export function FolderSidebar({ foldersById, filter, loading, onSelect, onAdd }) {
+  const { isMobile, setOpenMobile } = useSidebar();
+  const [collapsed, setCollapsed] = useState(() => new Set());
+  const childrenByParent = new Map();
+  for (const folder of foldersById.values()) {
+    const parent = foldersById.has(folder.parent_id) ? folder.parent_id : null;
+    if (!childrenByParent.has(parent)) childrenByParent.set(parent, []);
+    childrenByParent.get(parent).push(folder);
+  }
+
+  useEffect(() => {
+    const trail = folderTrail(filter, foldersById);
+    trail.delete(filter);
+    setCollapsed((current) => {
+      const remaining = new Set([...current].filter((id) => foldersById.has(id) && !trail.has(id)));
+      return remaining.size === current.size ? current : remaining;
+    });
+  }, [filter, foldersById]);
+
+  function toggleFolder(id, expanded) {
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (expanded) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  return (
+    <Sidebar aria-label="フォルダーツリー" className="folder-sidebar" value={filter} onValueChange={onSelect}>
+      <SidebarHeader className="folder-sidebar-header">
+        <h2>フォルダー</h2>
+        <Button size="sm" icon={<Icon name="plus" />} aria-label="フォルダーを作成" onClick={() => {
+          if (isMobile) setOpenMobile(false);
+          onAdd();
+        }} disabled={loading} />
+      </SidebarHeader>
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupContent>
+            <SidebarMenu className="folder-tree">
+              <SidebarMenuItem><SidebarMenuButton value="all"><Icon name="stack" /><span>すべてのリンク</span></SidebarMenuButton></SidebarMenuItem>
+              <SidebarMenuItem><SidebarMenuButton value="unfiled"><Icon name="link" /><span>フォルダーなし</span></SidebarMenuButton></SidebarMenuItem>
+              <FolderBranches parentId={null} depth={0} childrenByParent={childrenByParent} collapsed={collapsed} onToggle={toggleFolder} />
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
+    </Sidebar>
+  );
+}
+
+export function FolderActions({ folder, onAddChild, onEdit, onDelete }) {
+  return (
+    <div className="folder-actions">
+      <Button icon={<Icon name="folder" />} onClick={() => onAddChild(folder)}>子フォルダーを作成</Button>
+      <Button icon={<Icon name="edit" />} aria-label={`${folder.name}の名前を変更`} onClick={() => onEdit(folder)} />
+      <Button icon={<Icon name="trash" />} aria-label={`${folder.name}フォルダーを削除`} onClick={() => onDelete(folder)} />
     </div>
   );
 }
 
-export function FolderEditor({ folder, onClose, onSaved }) {
+export function FolderEditor({ folder, parentPath, onClose, onSaved }) {
   const [name, setName] = useState(folder.name ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -42,7 +123,7 @@ export function FolderEditor({ folder, onClose, onSaved }) {
     setError('');
     setSaving(true);
     try {
-      onSaved(await saveFolder(folder.id, trimmed));
+      onSaved(await saveFolder(folder, trimmed));
     } catch (error) {
       setError(error.code === '23505' ? '同じ名前のフォルダーがすでにあります。' : 'フォルダーを保存できませんでした。再度お試しください。');
     } finally {
@@ -53,7 +134,7 @@ export function FolderEditor({ folder, onClose, onSaved }) {
   return (
     <Modal
       open
-      title={folder.id ? 'フォルダー名を変更' : 'フォルダーを作成'}
+      title={folder.id ? 'フォルダー名を変更' : folder.parent_id ? '子フォルダーを作成' : 'フォルダーを作成'}
       closeButton={false}
       dismissible={!saving}
       onOpenChange={(open) => { if (!open && !saving) onClose(); }}
@@ -65,6 +146,7 @@ export function FolderEditor({ folder, onClose, onSaved }) {
       )}
     >
       <form id="folder-editor" className="link-form" onSubmit={submit}>
+        {parentPath && <p className="form-note">作成先 {parentPath}</p>}
         <label htmlFor="folder-name">フォルダー名</label>
         <Input id="folder-name" value={name} onValueChange={setName} maxLength={60} autoFocus required disabled={saving} />
         {error && <p className="form-error" role="alert">{error}</p>}
