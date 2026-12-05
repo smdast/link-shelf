@@ -7,10 +7,11 @@ export const database = projectUrl && publishableKey
   ? createClient(projectUrl, publishableKey)
   : null;
 
-const columns = 'id,title,url,owner_id';
+const columns = 'id,title,url,icon_url,owner_id';
 const pageSize = 24;
 
 export function webUrl(value) {
+  if (!value) return null;
   try {
     const url = new URL(value);
     return (url.protocol === 'http:' || url.protocol === 'https:')
@@ -18,6 +19,27 @@ export function webUrl(value) {
   } catch {
     return null;
   }
+}
+
+export function imageUrl(value) {
+  const url = webUrl(value);
+  return url?.protocol === 'https:' && url.href.length <= 2048 ? url.href : null;
+}
+
+export async function fetchLinkMetadata(href, signal) {
+  const endpoint = new URL('https://api.microlink.io/');
+  endpoint.searchParams.set('url', href);
+  const response = await fetch(endpoint, { signal, referrerPolicy: 'no-referrer' });
+  if (!response.ok) throw new Error('Metadata request failed');
+
+  const { status, data } = await response.json();
+  if (status !== 'success' || !data) throw new Error('Metadata unavailable');
+
+  const cleanTitle = typeof data.title === 'string' ? data.title.replace(/\s+/g, ' ').trim() : '';
+  return {
+    title: [...cleanTitle].slice(0, 80).join(''),
+    icon: imageUrl(data.favicon?.url) ?? imageUrl(data.logo?.url) ?? '',
+  };
 }
 
 export async function listLinks(before, signal) {

@@ -2,8 +2,20 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button, Dialog, Glass, Input, Modal } from 'glisse';
 import { Icon } from './icons.jsx';
-import { database, deleteLink, listLinks, saveLink, webUrl } from './links.js';
+import { database, deleteLink, fetchLinkMetadata, imageUrl, listLinks, saveLink, webUrl } from './links.js';
 import './style.css';
+
+function SiteMark({ url }) {
+  const [failed, setFailed] = useState(false);
+  const src = imageUrl(url);
+  return (
+    <span className="site-mark" aria-hidden="true">
+      {src && !failed ? (
+        <img src={src} alt="" width="24" height="24" decoding="async" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+      ) : <Icon name="link" />}
+    </span>
+  );
+}
 
 function LinkCard({ link, mine, onEdit, onDelete }) {
   const url = webUrl(link.url);
@@ -12,7 +24,7 @@ function LinkCard({ link, mine, onEdit, onDelete }) {
       <Glass className="link-card">
         {url ? (
           <a className="link-target" href={url.href} rel="noreferrer" aria-label={`${link.title}を開く`}>
-            <span className="site-mark"><Icon name="link" /></span>
+            <SiteMark key={link.icon_url} url={link.icon_url} />
             <span className="link-text">
               <strong>{link.title}</strong>
               <span>{url.hostname}</span>
@@ -32,25 +44,65 @@ function LinkCard({ link, mine, onEdit, onDelete }) {
 }
 
 function LinkEditor({ link, onClose, onSaved }) {
-  const [title, setTitle] = useState(link.title ?? '');
   const [address, setAddress] = useState(link.url ?? '');
+  const [manualTitle, setManualTitle] = useState(null);
+  const [manualIcon, setManualIcon] = useState(null);
+  const [metadata, setMetadata] = useState(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
+  const normalized = webUrl(address.trim());
+  const previousUrl = link.url ?? '';
+  const unchanged = address.trim() === previousUrl || normalized?.href === previousUrl;
+  const hostname = normalized?.hostname ?? '';
+  const lookupUrl = !unchanged && normalized && /^https?:\/\//i.test(address.trim())
+    && (hostname.includes('.') || hostname.startsWith('[')) ? normalized.href.split('#')[0] : '';
+  const currentMetadata = metadata?.url === lookupUrl ? metadata : null;
+  const lookingUp = Boolean(lookupUrl && !currentMetadata);
+  const waitingForMetadata = lookingUp && (manualTitle === null || manualIcon === null);
+  const title = manualTitle ?? (unchanged ? link.title ?? '' : currentMetadata?.title || hostname.slice(0, 80));
+  const icon = manualIcon ?? (unchanged ? link.icon_url ?? '' : currentMetadata?.icon ?? '');
+
+  useEffect(() => {
+    if (!lookupUrl) return;
+    const controller = new AbortController();
+    let stale = false;
+    let timeout;
+    const debounce = window.setTimeout(async () => {
+      timeout = window.setTimeout(() => controller.abort(), 7000);
+      try {
+        const result = await fetchLinkMetadata(lookupUrl, controller.signal);
+        if (!stale) setMetadata({ ...result, url: lookupUrl });
+      } catch {
+        if (!stale) setMetadata({ url: lookupUrl });
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    }, 550);
+    return () => {
+      stale = true;
+      window.clearTimeout(debounce);
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [lookupUrl]);
+
   async function submit(event) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || waitingForMetadata) return;
     setError('');
     const cleanTitle = title.trim();
-    const url = webUrl(address.trim());
+    const url = normalized;
     if (!cleanTitle) return setError('サイト名を入力してください。');
     if (!url || url.href.length > 2048) {
       return setError('https:// または http:// から始まる有効な URL を入力してください。');
     }
+    const iconUrl = imageUrl(icon.trim());
+    if (icon.trim() && !iconUrl) return setError('アイコンには https:// から始まる画像 URL を入力してください。');
 
     setSaving(true);
     try {
-      onSaved(await saveLink(link.id, { title: cleanTitle, url: url.href }));
+      onSaved(await saveLink(link.id, { title: cleanTitle, url: url.href, icon_url: iconUrl }));
     } catch {
       setError('保存できませんでした。時間をおいて再度お試しください。');
     } finally {
@@ -68,15 +120,23 @@ function LinkEditor({ link, onClose, onSaved }) {
       footer={(
         <>
           <Button onClick={onClose} disabled={saving}>キャンセル</Button>
-          <Button variant="filled" type="submit" form="link-editor" loading={saving}>保存する</Button>
+          <Button variant="filled" type="submit" form="link-editor" loading={saving} disabled={waitingForMetadata}>保存する</Button>
         </>
       )}
     >
       <form id="link-editor" className="link-form" onSubmit={submit}>
-        <label htmlFor="link-title">サイト名</label>
-        <Input id="link-title" value={title} onValueChange={setTitle} maxLength={80} required autoFocus disabled={saving} placeholder="例　国立国会図書館" />
         <label htmlFor="link-url">URL</label>
-        <Input id="link-url" type="url" value={address} onValueChange={setAddress} maxLength={2048} required disabled={saving} placeholder="https://example.com" autoCapitalize="none" spellCheck={false} />
+        <Input id="link-url" type="url" value={address} onValueChange={setAddress} maxLength={2048} required autoFocus={link.id == null} disabled={saving} placeholder="https://example.com" autoCapitalize="none" spellCheck={false} aria-describedby="metadata-status" />
+        <p id="metadata-status" className="form-note metadata-status" role="status">
+          {lookingUp ? 'タイトルとアイコンを取得中…' : currentMetadata && !currentMetadata.title ? 'タイトルを取得できなかったため、ドメイン名を表示しています。' : null}
+        </p>
+        <label htmlFor="link-title">サイト名</label>
+        <Input id="link-title" value={title} onValueChange={setManualTitle} maxLength={80} required autoFocus={link.id != null} disabled={saving} placeholder="サイト名を入力" />
+        <label htmlFor="link-icon">アイコン画像のURL（任意）</label>
+        <div className="icon-input">
+          <Input id="link-icon" type="url" value={icon} onValueChange={setManualIcon} maxLength={2048} disabled={saving} placeholder="https://example.com/icon.png" autoCapitalize="none" spellCheck={false} clearable />
+          <SiteMark key={icon} url={icon} />
+        </div>
         {link.id == null && <p className="form-note">投稿は誰でも見られます。編集・削除には投稿時と同じブラウザが必要です。</p>}
         {error && <p className="form-error" role="alert">{error}</p>}
       </form>
@@ -159,7 +219,7 @@ function App() {
       <div className="backdrop" data-glisse-backdrop aria-hidden="true" />
       <header className="hero">
         <div className="hero-content">
-          <div className="brand-mark"><Icon name="link" size={36} /></div>
+          <div className="brand-mark"><Icon name="link" size={26} /></div>
           <h1>みんなのリンク棚</h1>
           <p>見つけたサイトを、みんなで共有。</p>
         </div>
