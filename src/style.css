@@ -7,8 +7,7 @@
   --line: light-dark(#315c4d29, #c1e8d62b);
   --tile: light-dark(#f0f9ef, #284138);
   --mark: light-dark(#27594b, #b2e3d2);
-  --lg-fill: light-dark(#22574a, #aee2cb);
-  --lg-fill-ink: light-dark(#fff, #142b24);
+  --lg-fill: light-dark(#22574a, #2c6b57);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
