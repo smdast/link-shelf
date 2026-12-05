@@ -5,6 +5,7 @@ import {
 } from 'glisse';
 import { Icon } from './icons.jsx';
 import { saveFolder } from './links.js';
+import { FolderDropRow } from './drag-links.jsx';
 
 function folderTrail(id, foldersById) {
   const ancestors = new Map();
@@ -20,25 +21,26 @@ export function folderPath(id, foldersById) {
   return [...folderTrail(id, foldersById).values()].reverse().join(' / ');
 }
 
-function FolderBranches({ parentId, depth, childrenByParent, collapsed, onToggle }) {
+function FolderBranches({ parentId, depth, childrenByParent, collapsed, onToggle, visible = true }) {
   return (
     (childrenByParent.get(parentId) ?? []).map((folder) => {
       const hasChildren = childrenByParent.has(folder.id);
+      const expanded = !collapsed.has(folder.id);
       return (
         <SidebarMenuItem
           key={folder.id}
           className="folder-branch"
           style={{ '--folder-depth': Math.min(depth, 6) }}
           collapsible={hasChildren}
-          open={!collapsed.has(folder.id)}
+          open={expanded}
           onOpenChange={(expanded) => onToggle(folder.id, expanded)}
         >
-          <SidebarMenuButton value={folder.id} title={folder.name}>
+          <FolderDropRow value={folder.id} name={folder.name} visible={visible}>
             <Icon name="folder" /><span>{folder.name}</span>
-          </SidebarMenuButton>
+          </FolderDropRow>
           {hasChildren && (
             <SidebarMenuSub className="folder-children">
-              <FolderBranches parentId={folder.id} depth={depth + 1} childrenByParent={childrenByParent} collapsed={collapsed} onToggle={onToggle} />
+              <FolderBranches parentId={folder.id} depth={depth + 1} childrenByParent={childrenByParent} collapsed={collapsed} onToggle={onToggle} visible={visible && expanded} />
             </SidebarMenuSub>
           )}
         </SidebarMenuItem>
@@ -89,7 +91,7 @@ export function FolderSidebar({ foldersById, filter, loading, onSelect, onAdd })
           <SidebarGroupContent>
             <SidebarMenu className="folder-tree">
               <SidebarMenuItem><SidebarMenuButton value="all"><Icon name="stack" /><span>すべてのリンク</span></SidebarMenuButton></SidebarMenuItem>
-              <SidebarMenuItem><SidebarMenuButton value="unfiled"><Icon name="link" /><span>フォルダーなし</span></SidebarMenuButton></SidebarMenuItem>
+              <SidebarMenuItem><FolderDropRow value="unfiled" name="フォルダーなし"><Icon name="link" /><span>フォルダーなし</span></FolderDropRow></SidebarMenuItem>
               <FolderBranches parentId={null} depth={0} childrenByParent={childrenByParent} collapsed={collapsed} onToggle={toggleFolder} />
             </SidebarMenu>
           </SidebarGroupContent>
@@ -99,12 +101,16 @@ export function FolderSidebar({ foldersById, filter, loading, onSelect, onAdd })
   );
 }
 
-export function FolderActions({ folder, onAddChild, onEdit, onDelete }) {
+export function FolderActions({ folder, editing, onAddChild, onEdit, onDelete }) {
   return (
     <div className="folder-actions">
       <Button icon={<Icon name="folder" />} onClick={() => onAddChild(folder)}>子フォルダーを作成</Button>
-      <Button icon={<Icon name="edit" />} aria-label={`${folder.name}の名前を変更`} onClick={() => onEdit(folder)} />
-      <Button icon={<Icon name="trash" />} aria-label={`${folder.name}フォルダーを削除`} onClick={() => onDelete(folder)} />
+      {editing && (
+        <>
+          <Button icon={<Icon name="edit" />} aria-label={`${folder.name}の名前を変更`} onClick={() => onEdit(folder)} />
+          <Button icon={<Icon name="trash" />} aria-label={`${folder.name}フォルダーを削除`} onClick={() => onDelete(folder)} />
+        </>
+      )}
     </div>
   );
 }

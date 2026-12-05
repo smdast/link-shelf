@@ -7,6 +7,7 @@ export function Icon({ name, size = 20 }) {
     trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5',
     stack: 'M3 7l9-4 9 4-9 4-9-4Zm0 5 9 4 9-4M3 17l9 4 9-4',
     folder: 'M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7Z',
+    grip: 'M9 5v1m0 5v1m0 5v1m6-13v1m0 5v1m0 5v1',
   };
 
   return (
