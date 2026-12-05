@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Button, Dialog, Glass, Input, Modal } from 'glisse';
+import { Button, Dialog, Glass, Input, Modal, Select } from 'glisse';
+import { FolderBar, FolderEditor, folderOptions } from './folders.jsx';
 import { Icon } from './icons.jsx';
-import { database, deleteLink, fetchLinkMetadata, imageUrl, listLinks, saveLink, webUrl } from './links.js';
+import { database, deleteFolder, deleteLink, fetchLinkMetadata, imageUrl, listFolders, listLinks, saveLink, webUrl } from './links.js';
 import './style.css';
 
 function SiteMark({ url }) {
@@ -17,7 +18,7 @@ function SiteMark({ url }) {
   );
 }
 
-function LinkCard({ link, mine, onEdit, onDelete }) {
+function LinkCard({ link, folderName, mine, onEdit, onDelete }) {
   const url = webUrl(link.url);
   return (
     <li>
@@ -32,6 +33,12 @@ function LinkCard({ link, mine, onEdit, onDelete }) {
             <span className="open-icon"><Icon name="open" size={17} /></span>
           </a>
         ) : <div className="invalid-link">{link.title}<span>無効なリンク</span></div>}
+        {(link.description || folderName) && (
+          <div className="link-details">
+            {link.description && <p className="link-description">{link.description}</p>}
+            {folderName && <p className="link-folder"><Icon name="folder" size={15} />{folderName}</p>}
+          </div>
+        )}
         {mine && (
           <div className="card-actions">
             <Button size="sm" icon={<Icon name="edit" />} aria-label={`${link.title}を編集`} onClick={() => onEdit(link)} />
@@ -43,10 +50,12 @@ function LinkCard({ link, mine, onEdit, onDelete }) {
   );
 }
 
-function LinkEditor({ link, onClose, onSaved }) {
+function LinkEditor({ link, folders, onClose, onSaved }) {
   const [address, setAddress] = useState(link.url ?? '');
   const [manualTitle, setManualTitle] = useState(null);
   const [manualIcon, setManualIcon] = useState(null);
+  const [description, setDescription] = useState(link.description ?? '');
+  const [folderId, setFolderId] = useState(link.folder_id ?? '');
   const [metadata, setMetadata] = useState(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -62,6 +71,10 @@ function LinkEditor({ link, onClose, onSaved }) {
   const waitingForMetadata = lookingUp && (manualTitle === null || manualIcon === null);
   const title = manualTitle ?? (unchanged ? link.title ?? '' : currentMetadata?.title || hostname.slice(0, 80));
   const icon = manualIcon ?? (unchanged ? link.icon_url ?? '' : currentMetadata?.icon ?? '');
+  const availableFolders = folderOptions(folders);
+  if (folderId && !folders.some((folder) => folder.id === folderId)) {
+    availableFolders.push({ value: folderId, label: '現在のフォルダー' });
+  }
 
   useEffect(() => {
     if (!lookupUrl) return;
@@ -102,7 +115,13 @@ function LinkEditor({ link, onClose, onSaved }) {
 
     setSaving(true);
     try {
-      onSaved(await saveLink(link.id, { title: cleanTitle, url: url.href, icon_url: iconUrl }));
+      onSaved(await saveLink(link.id, {
+        title: cleanTitle,
+        url: url.href,
+        icon_url: iconUrl,
+        description: description.trim() || null,
+        folder_id: folderId || null,
+      }));
     } catch {
       setError('保存できませんでした。時間をおいて再度お試しください。');
     } finally {
@@ -137,6 +156,10 @@ function LinkEditor({ link, onClose, onSaved }) {
           <Input id="link-icon" type="url" value={icon} onValueChange={setManualIcon} maxLength={2048} disabled={saving} placeholder="https://example.com/icon.png" autoCapitalize="none" spellCheck={false} clearable />
           <SiteMark key={icon} url={icon} />
         </div>
+        <label htmlFor="link-description">説明文（任意）</label>
+        <textarea id="link-description" rows={3} maxLength={500} value={description} onChange={(event) => setDescription(event.target.value)} disabled={saving} />
+        <label htmlFor="link-folder">フォルダー</label>
+        <Select id="link-folder" value={folderId} onValueChange={setFolderId} disabled={saving} items={[{ value: '', label: 'フォルダーなし' }, ...availableFolders]} />
         {link.id == null && <p className="form-note">投稿は誰でも見られます。編集・削除には投稿時と同じブラウザが必要です。</p>}
         {error && <p className="form-error" role="alert">{error}</p>}
       </form>
@@ -146,6 +169,11 @@ function LinkEditor({ link, onClose, onSaved }) {
 
 function App() {
   const [userId, setUserId] = useState(null);
+  const [folders, setFolders] = useState([]);
+  const [filter, setFilter] = useState('all');
+  const [foldersLoading, setFoldersLoading] = useState(Boolean(database));
+  const [foldersError, setFoldersError] = useState(false);
+  const [folderEditor, setFolderEditor] = useState(null);
   const [links, setLinks] = useState([]);
   const [cursor, setCursor] = useState(null);
   const [loading, setLoading] = useState(Boolean(database));
@@ -155,6 +183,25 @@ function App() {
   const [deleting, setDeleting] = useState(false);
   const [status, setStatus] = useState('');
   const [deleteError, setDeleteError] = useState(false);
+  const linkRequest = useRef(null);
+
+  const selectedFolder = folders.find((folder) => folder.id === filter);
+  const ownFolderSelected = Boolean(selectedFolder && selectedFolder.owner_id === userId);
+  const sortedFolders = [...folders].sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  const folderNames = new Map(folders.map((folder) => [folder.id, folder.name]));
+
+  async function loadFolderList(signal) {
+    setFoldersLoading(true);
+    setFoldersError(false);
+    try {
+      const result = await listFolders(signal);
+      if (!signal?.aborted) setFolders(result);
+    } catch {
+      if (!signal?.aborted) setFoldersError(true);
+    } finally {
+      if (!signal?.aborted) setFoldersLoading(false);
+    }
+  }
 
   useEffect(() => {
     if (!database) return;
@@ -162,40 +209,72 @@ function App() {
       setUserId(session?.user.id ?? null);
     });
     const controller = new AbortController();
-    listLinks(null, controller.signal).then(({ links, next }) => {
-      if (controller.signal.aborted) return;
-      setLinks(links);
-      setCursor(next);
-    }).catch(() => {
-      if (!controller.signal.aborted) setLoadError(true);
-    }).finally(() => {
-      if (!controller.signal.aborted) setLoading(false);
-    });
+    loadFolderList(controller.signal);
     return () => {
       subscription.unsubscribe();
       controller.abort();
     };
   }, []);
 
-  async function loadPage(before) {
+  useEffect(() => {
+    if (!database) return;
+    loadPage(filter, null);
+    return () => linkRequest.current?.abort();
+  }, [filter]);
+
+  async function loadPage(folder, before) {
+    linkRequest.current?.abort();
+    const controller = new AbortController();
+    linkRequest.current = controller;
     setLoading(true);
     setLoadError(false);
     try {
-      const { links: page, next } = await listLinks(before);
+      const { links: page, next } = await listLinks(folder, before, controller.signal);
+      if (controller.signal.aborted) return;
       setLinks((current) => before == null ? page : [...current, ...page]);
       setCursor(next);
     } catch {
-      setLoadError(true);
+      if (!controller.signal.aborted) setLoadError(true);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
+  }
+
+  function changeFilter(next) {
+    if (next === filter) return;
+    linkRequest.current?.abort();
+    setLinks([]);
+    setCursor(null);
+    setLoadError(false);
+    setLoading(true);
+    setFilter(next);
   }
 
   function didSave(link) {
     const isNew = editor.id == null;
-    setLinks((current) => isNew ? [link, ...current] : current.map((item) => item.id === link.id ? link : item));
+    const destination = link.folder_id ?? 'unfiled';
+    if (filter === 'all' || filter === destination) {
+      setLinks((current) => isNew ? [link, ...current] : current.map((item) => item.id === link.id ? link : item));
+    } else if (isNew) {
+      changeFilter(destination);
+    } else {
+      setLinks((current) => current.filter((item) => item.id !== link.id));
+    }
     setStatus(isNew ? 'リンクを追加しました。' : 'リンクを更新しました。');
     setEditor(null);
+  }
+
+  function didSaveFolder(folder) {
+    const added = !folderEditor.id;
+    setFolders((current) => added ? [...current, folder] : current.map((item) => item.id === folder.id ? folder : item));
+    changeFilter(folder.id);
+    setStatus(added ? 'フォルダーを作成しました。' : 'フォルダー名を変更しました。');
+    setFolderEditor(null);
+  }
+
+  function openDelete(kind, item) {
+    setDeleteError(false);
+    setRemoving({ kind, item });
   }
 
   async function confirmDelete() {
@@ -203,10 +282,18 @@ function App() {
     setDeleting(true);
     setDeleteError(false);
     try {
-      await deleteLink(removing.id);
-      setLinks((current) => current.filter((link) => link.id !== removing.id));
+      const { kind, item } = removing;
+      if (kind === 'folder') {
+        await deleteFolder(item.id);
+        setFolders((current) => current.filter((folder) => folder.id !== item.id));
+        changeFilter('all');
+        setStatus('フォルダーを削除しました。リンクは「フォルダーなし」に移動しました。');
+      } else {
+        await deleteLink(item.id);
+        setLinks((current) => current.filter((link) => link.id !== item.id));
+        setStatus('リンクを削除しました。');
+      }
       setRemoving(null);
-      setStatus('リンクを削除しました。');
     } catch {
       setDeleteError(true);
     } finally {
@@ -229,17 +316,28 @@ function App() {
       <section className="shelf" aria-labelledby="shelf-title" aria-busy={loading}>
         <header className="shelf-header">
           <h2 id="shelf-title"><Icon name="stack" size={23} />共有リンク</h2>
-          <Button variant="filled" size="lg" icon={<Icon name="plus" />} onClick={() => setEditor({})} disabled={!database || (loading && links.length === 0) || (loadError && links.length === 0)}>リンクを追加</Button>
+          <Button variant="filled" size="lg" icon={<Icon name="plus" />} onClick={() => setEditor({ folder_id: ownFolderSelected ? filter : null })} disabled={!database || (loading && links.length === 0) || (loadError && links.length === 0)}>リンクを追加</Button>
         </header>
+        {database && (
+          <FolderBar
+            folders={sortedFolders}
+            filter={filter}
+            selected={selectedFolder}
+            mine={ownFolderSelected}
+            loading={foldersLoading}
+            onSelect={changeFilter}
+            onAdd={() => setFolderEditor({})}
+            onEdit={setFolderEditor}
+            onDelete={(folder) => openDelete('folder', folder)}
+          />
+        )}
+        {foldersError && <div className="folder-error"><p role="alert">フォルダーを読み込めませんでした。</p><Button size="sm" onClick={() => loadFolderList()}>再読み込み</Button></div>}
         <p className="feedback" role="status">{status}</p>
 
         {links.length > 0 && (
           <ul className="link-grid">
             {links.map((link) => (
-              <LinkCard key={link.id} link={link} mine={userId === link.owner_id} onEdit={setEditor} onDelete={(item) => {
-                setDeleteError(false);
-                setRemoving(item);
-              }} />
+              <LinkCard key={link.id} link={link} folderName={folderNames.get(link.folder_id)} mine={userId === link.owner_id} onEdit={setEditor} onDelete={(item) => openDelete('link', item)} />
             ))}
           </ul>
         )}
@@ -248,29 +346,30 @@ function App() {
           <Glass className="empty-state">
             <span className="empty-icon"><Icon name="link" size={27} /></span>
             <h3>{!database ? '接続設定が必要です' : loading ? 'リンクを読み込み中…' : 'まだリンクはありません'}</h3>
-            <p>{!database ? 'Supabase の接続後にリンクを共有できます。' : !loading ? '「リンクを追加」から最初のサイトを登録できます。' : null}</p>
+            <p>{!database ? 'Supabase の接続後にリンクを共有できます。' : !loading && (filter === 'all' || ownFolderSelected) ? '「リンクを追加」から最初のサイトを登録できます。' : null}</p>
           </Glass>
         )}
 
         {loadError && (
           <div className="load-message">
             <p role="alert">リンクを読み込めませんでした。</p>
-            <Button onClick={() => loadPage(cursor)}>再読み込み</Button>
+            <Button onClick={() => loadPage(filter, cursor)}>再読み込み</Button>
           </div>
         )}
         {cursor != null && !loadError && (
-          <div className="more-links"><Button loading={loading} onClick={() => loadPage(cursor)}>もっと見る</Button></div>
+          <div className="more-links"><Button loading={loading} onClick={() => loadPage(filter, cursor)}>もっと見る</Button></div>
         )}
       </section>
 
-      {editor && <LinkEditor link={editor} onClose={() => setEditor(null)} onSaved={didSave} />}
+      {editor && <LinkEditor link={editor} folders={sortedFolders.filter((folder) => folder.owner_id === userId)} onClose={() => setEditor(null)} onSaved={didSave} />}
+      {folderEditor && <FolderEditor folder={folderEditor} onClose={() => setFolderEditor(null)} onSaved={didSaveFolder} />}
       {removing && (
         <Dialog
           open
           onOpenChange={(open) => { if (!open && !deleting) setRemoving(null); }}
           dismissible={!deleting}
-          title="このリンクを削除しますか？"
-          description={deleteError ? '削除できませんでした。時間をおいて再度お試しください。' : `「${removing.title}」が共有リンク一覧から消えます。`}
+          title={removing.kind === 'folder' ? 'このフォルダーを削除しますか？' : 'このリンクを削除しますか？'}
+          description={deleteError ? '削除できませんでした。時間をおいて再度お試しください。' : removing.kind === 'folder' ? `「${removing.item.name}」の中のリンクは「フォルダーなし」に移動します。` : `「${removing.item.title}」が共有リンク一覧から消えます。`}
           actions={(
             <>
               <Button onClick={() => setRemoving(null)} disabled={deleting}>キャンセル</Button>

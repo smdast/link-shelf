@@ -7,7 +7,8 @@ export const database = projectUrl && publishableKey
   ? createClient(projectUrl, publishableKey)
   : null;
 
-const columns = 'id,title,url,icon_url,owner_id';
+const linkFields = 'id,title,url,icon_url,description,folder_id,owner_id';
+const folderFields = 'id,name,owner_id';
 const pageSize = 24;
 
 export function webUrl(value) {
@@ -42,8 +43,10 @@ export async function fetchLinkMetadata(href, signal) {
   };
 }
 
-export async function listLinks(before, signal) {
-  let query = database.from('links').select(columns).order('id', { ascending: false }).limit(pageSize + 1);
+export async function listLinks(folder, before, signal) {
+  let query = database.from('links').select(linkFields).order('id', { ascending: false }).limit(pageSize + 1);
+  if (folder === 'unfiled') query = query.is('folder_id', null);
+  else if (folder !== 'all') query = query.eq('folder_id', folder);
   if (before != null) query = query.lt('id', before);
   if (signal) query = query.abortSignal(signal);
   const { data, error } = await query;
@@ -52,7 +55,23 @@ export async function listLinks(before, signal) {
   return { links, next: data.length > pageSize ? links.at(-1).id : null };
 }
 
-export async function saveLink(id, fields) {
+export async function listFolders(signal) {
+  const folders = [];
+  const batchSize = 100;
+  let lastId;
+  do {
+    let query = database.from('folders').select(folderFields).order('id').limit(batchSize);
+    if (lastId) query = query.gt('id', lastId);
+    if (signal) query = query.abortSignal(signal);
+    const { data, error } = await query;
+    if (error) throw error;
+    folders.push(...data);
+    lastId = data.length === batchSize ? data.at(-1).id : null;
+  } while (lastId);
+  return folders;
+}
+
+async function saveRecord(tableName, columns, id, fields) {
   if (id == null) {
     const { data, error } = await database.auth.getSession();
     if (error) throw error;
@@ -62,14 +81,19 @@ export async function saveLink(id, fields) {
     }
   }
 
-  const table = database.from('links');
+  const table = database.from(tableName);
   const operation = id == null ? table.insert(fields) : table.update(fields).eq('id', id);
   const { data, error } = await operation.select(columns).single();
   if (error) throw error;
   return data;
 }
 
-export async function deleteLink(id) {
-  const { error } = await database.from('links').delete().eq('id', id).select('id').single();
+async function deleteRecord(tableName, id) {
+  const { error } = await database.from(tableName).delete().eq('id', id).select('id').single();
   if (error) throw error;
 }
+
+export const saveLink = (id, fields) => saveRecord('links', linkFields, id, fields);
+export const saveFolder = (id, name) => saveRecord('folders', folderFields, id, { name });
+export const deleteLink = (id) => deleteRecord('links', id);
+export const deleteFolder = (id) => deleteRecord('folders', id);
