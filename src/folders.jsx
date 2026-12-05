@@ -84,7 +84,7 @@ export function FolderSidebar({ foldersById, filter, loading, onSelect, onAdd })
         <Button size="sm" icon={<Icon name="plus" />} aria-label="フォルダーを作成" onClick={() => {
           if (isMobile) setOpenMobile(false);
           onAdd();
-        }} disabled={loading} />
+        }} title="フォルダーを作成" disabled={loading} />
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>
@@ -104,11 +104,11 @@ export function FolderSidebar({ foldersById, filter, loading, onSelect, onAdd })
 export function FolderActions({ folder, editing, onAddChild, onEdit, onDelete }) {
   return (
     <div className="folder-actions">
-      <Button icon={<Icon name="folder" />} onClick={() => onAddChild(folder)}>子フォルダーを作成</Button>
+      <Button icon={<Icon name="folderPlus" />} aria-label="子フォルダーを作成" title="子フォルダーを作成" onClick={() => onAddChild(folder)} />
       {editing && (
         <>
-          <Button icon={<Icon name="edit" />} aria-label={`${folder.name}の名前を変更`} onClick={() => onEdit(folder)} />
-          <Button icon={<Icon name="trash" />} aria-label={`${folder.name}フォルダーを削除`} onClick={() => onDelete(folder)} />
+          <Button icon={<Icon name="edit" />} aria-label={`${folder.name}の名前を変更`} title="フォルダー名を変更" onClick={() => onEdit(folder)} />
+          <Button icon={<Icon name="trash" />} aria-label={`${folder.name}フォルダーを削除`} title="フォルダーを削除" onClick={() => onDelete(folder)} />
         </>
       )}
     </div>

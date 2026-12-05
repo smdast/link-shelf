@@ -1,14 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  Button, Combobox, Dialog, Glass, Input, Modal, SearchField, SidebarInset,
+  Button, Dialog, Glass, Input, Menu, Modal, SearchField, SidebarInset,
   SidebarProvider, SidebarTrigger, Toolbar,
 } from 'glisse';
 import { FolderActions, FolderEditor, FolderSidebar, folderPath } from './folders.jsx';
-import { LinkDragContext, LinkDragHandle } from './drag-links.jsx';
+import { LinkAnchor, LinkDragContext } from './drag-links.jsx';
 import { Icon } from './icons.jsx';
 import { database, deleteFolder, deleteLink, fetchLinkMetadata, imageUrl, listFolders, listLinks, saveLink, webUrl } from './links.js';
 import './style.css';
+
+const columnChoices = ['auto', '1', '2', '3', '4', '5', '6'];
+const columnStorageKey = 'link-shelf-columns';
+
+function readColumns() {
+  try {
+    const saved = localStorage.getItem(columnStorageKey);
+    return columnChoices.includes(saved) ? saved : 'auto';
+  } catch {
+    return 'auto';
+  }
+}
 
 function SiteMark({ url }) {
   const [failed, setFailed] = useState(false);
@@ -16,7 +28,7 @@ function SiteMark({ url }) {
   return (
     <span className="site-mark" aria-hidden="true">
       {src && !failed ? (
-        <img src={src} alt="" width="24" height="24" decoding="async" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+        <img src={src} alt="" width="24" height="24" draggable={false} decoding="async" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
       ) : <Icon name="link" />}
     </span>
   );
@@ -27,31 +39,26 @@ function LinkCard({ link, folderName, mine, editing, busy, onEdit, onDelete }) {
   return (
     <li>
       <Glass className="link-card">
-        {url ? (
-          <a className="link-target" href={url.href} rel="noreferrer" aria-label={`${link.title}を開く`}>
+        <LinkAnchor link={link} url={url?.href} movable={mine && !busy}>
+          <div className="link-summary">
             <SiteMark key={link.icon_url} url={link.icon_url} />
             <span className="link-text">
               <strong>{link.title}</strong>
-              <span>{url.hostname}</span>
+              <span>{url?.hostname ?? '無効なリンク'}</span>
             </span>
-            <span className="open-icon"><Icon name="open" size={17} /></span>
-          </a>
-        ) : <div className="invalid-link">{link.title}<span>無効なリンク</span></div>}
-        {(link.description || folderName) && (
-          <div className="link-details">
-            {link.description && <p className="link-description">{link.description}</p>}
-            {folderName && <p className="link-folder"><Icon name="folder" size={15} />{folderName}</p>}
+            {url && <span className="open-icon"><Icon name="open" size={17} /></span>}
           </div>
-        )}
-        {mine && (
+          {(link.description || folderName) && (
+            <div className="link-details">
+              {link.description && <p className="link-description">{link.description}</p>}
+              {folderName && <p className="link-folder"><Icon name="folder" size={15} />{folderName}</p>}
+            </div>
+          )}
+        </LinkAnchor>
+        {mine && editing && (
           <div className="card-actions">
-            <LinkDragHandle link={link} disabled={busy} />
-            {editing && (
-              <>
-                <Button size="sm" icon={<Icon name="edit" />} aria-label={`${link.title}を編集`} onClick={() => onEdit(link)} disabled={busy} />
-                <Button size="sm" icon={<Icon name="trash" />} aria-label={`${link.title}を削除`} onClick={() => onDelete(link)} disabled={busy} />
-              </>
-            )}
+            <Button size="sm" icon={<Icon name="edit" />} aria-label={`${link.title}を編集`} title="リンクを編集" onClick={() => onEdit(link)} disabled={busy} />
+            <Button size="sm" icon={<Icon name="trash" />} aria-label={`${link.title}を削除`} title="リンクを削除" onClick={() => onDelete(link)} disabled={busy} />
           </div>
         )}
       </Glass>
@@ -59,12 +66,11 @@ function LinkCard({ link, folderName, mine, editing, busy, onEdit, onDelete }) {
   );
 }
 
-function LinkEditor({ link, folders, onClose, onSaved }) {
+function LinkEditor({ link, folderName, onClose, onSaved }) {
   const [address, setAddress] = useState(link.url ?? '');
   const [manualTitle, setManualTitle] = useState(null);
   const [manualIcon, setManualIcon] = useState(null);
   const [description, setDescription] = useState(link.description ?? '');
-  const [folderId, setFolderId] = useState(link.folder_id ?? '');
   const [metadata, setMetadata] = useState(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -80,10 +86,6 @@ function LinkEditor({ link, folders, onClose, onSaved }) {
   const waitingForMetadata = lookingUp && (manualTitle === null || manualIcon === null);
   const title = manualTitle ?? (unchanged ? link.title ?? '' : currentMetadata?.title || hostname.slice(0, 80));
   const icon = manualIcon ?? (unchanged ? link.icon_url ?? '' : currentMetadata?.icon ?? '');
-  const availableFolders = [...folders];
-  if (folderId && !folders.some((folder) => folder.value === folderId)) {
-    availableFolders.push({ value: folderId, label: '現在のフォルダー' });
-  }
 
   useEffect(() => {
     if (!lookupUrl) return;
@@ -129,7 +131,7 @@ function LinkEditor({ link, folders, onClose, onSaved }) {
         url: url.href,
         icon_url: iconUrl,
         description: description.trim() || null,
-        folder_id: folderId || null,
+        ...(link.id == null ? { folder_id: link.folder_id ?? null } : {}),
       }));
     } catch {
       setError('保存できませんでした。時間をおいて再度お試しください。');
@@ -167,8 +169,7 @@ function LinkEditor({ link, folders, onClose, onSaved }) {
         </div>
         <label htmlFor="link-description">説明文（任意）</label>
         <textarea id="link-description" rows={3} maxLength={500} value={description} onChange={(event) => setDescription(event.target.value)} disabled={saving} />
-        <label htmlFor="link-folder">フォルダー</label>
-        <Combobox id="link-folder" value={folderId} onValueChange={(id) => setFolderId(id ?? '')} disabled={saving} placeholder="フォルダー名で絞り込み" empty="該当するフォルダーがありません" items={[{ value: '', label: 'フォルダーなし' }, ...availableFolders]} />
+        {link.id == null && folderName && <p className="form-note">登録先　{folderName}</p>}
         {link.id == null && <p className="form-note">投稿は誰でも見られます。編集・削除には投稿時と同じブラウザが必要です。</p>}
         {error && <p className="form-error" role="alert">{error}</p>}
       </form>
@@ -176,31 +177,27 @@ function LinkEditor({ link, folders, onClose, onSaved }) {
   );
 }
 
-function ShelfToolbar({ folders, filter, search, editing, disabled, onSelect, onSearch, onToggleEditing, onAdd }) {
+function ShelfToolbar({ search, editing, columns, disabled, onSearch, onToggleEditing, onColumnsChange, onAdd }) {
+  const editLabel = editing ? '編集を終了' : '編集';
   return (
     <Toolbar
       className="shelf-toolbar"
       aria-label="リンク操作"
       items={[
-        <div className="toolbar-folders">
-          <SidebarTrigger size="lg" aria-label="フォルダーツリーを開閉">ツリー</SidebarTrigger>
-          <Combobox
-            aria-label="表示するフォルダー"
-            size="lg"
-            value={filter}
-            onValueChange={(id) => onSelect(id ?? 'all')}
-            placeholder="フォルダー名で絞り込み"
-            empty="該当するフォルダーがありません"
-            items={[
-              { value: 'all', label: 'すべてのリンク' },
-              { value: 'unfiled', label: 'フォルダーなし' },
-              ...folders,
-            ]}
-          />
-        </div>,
-        <Button size="lg" icon={<Icon name="edit" />} aria-pressed={editing} onClick={onToggleEditing}>{editing ? '編集を終了' : '編集'}</Button>,
-        <SearchField aria-label="リンクを検索" size="lg" value={search} onValueChange={onSearch} maxLength={120} placeholder="サイト名・説明文・URLで検索" />,
-        <Button size="lg" variant="filled" icon={<Icon name="plus" />} onClick={onAdd} disabled={disabled}>リンクを追加</Button>,
+        <SidebarTrigger size="lg" aria-label="フォルダーツリーを開閉" title="フォルダーツリーを開閉" />,
+        <SearchField aria-label="リンクを検索" title="サイト名・説明文・URLで検索" size="lg" value={search} onValueChange={onSearch} maxLength={120} placeholder="リンクを検索" />,
+        <Menu
+          aria-label="一行に表示するリンク数"
+          title="一行に表示するリンク数（画面幅に合わせて調整）"
+          icon={<Icon name="layout" />}
+          items={columnChoices.map((choice) => ({
+            label: choice === 'auto' ? '自動' : `${choice}列`,
+            icon: choice === columns ? <Icon name="check" /> : undefined,
+            onSelect: () => onColumnsChange(choice),
+          }))}
+        />,
+        <Button size="lg" icon={<Icon name="edit" />} aria-label={editLabel} title={editLabel} aria-pressed={editing} onClick={onToggleEditing} />,
+        <Button size="lg" variant="filled" icon={<Icon name="plus" />} aria-label="リンクを追加" title="リンクを追加" onClick={onAdd} disabled={disabled} />,
       ]}
     />
   );
@@ -221,6 +218,7 @@ function App() {
   const [loadError, setLoadError] = useState(false);
   const [editor, setEditor] = useState(null);
   const [editing, setEditing] = useState(false);
+  const [columns, setColumns] = useState(readColumns);
   const [removing, setRemoving] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [moving, setMoving] = useState(false);
@@ -231,9 +229,6 @@ function App() {
   const foldersById = useMemo(() => new Map([...folders].sort((a, b) => a.name.localeCompare(b.name, 'ja')).map((folder) => [folder.id, folder])), [folders]);
   const selectedFolder = foldersById.get(filter);
   const ownFolderSelected = Boolean(selectedFolder && selectedFolder.owner_id === userId);
-  const folderOptions = [...foldersById.values()]
-    .map((folder) => ({ value: folder.id, label: folderPath(folder.id, foldersById) }))
-    .sort((a, b) => a.label.localeCompare(b.label, 'ja'));
   const searchTerm = search.trim();
 
   async function loadFolderList(signal) {
@@ -306,6 +301,15 @@ function App() {
   function changeSearch(next) {
     setSearch(next);
     if (next.trim() !== searchTerm) resetResults();
+  }
+
+  function changeColumns(next) {
+    setColumns(next);
+    try {
+      localStorage.setItem(columnStorageKey, next);
+    } catch {
+      // Keep the in-memory choice when the browser blocks storage.
+    }
   }
 
   function didSave(link) {
@@ -386,34 +390,24 @@ function App() {
   return (
     <div className="page-shell">
       <div className="backdrop" data-glisse-backdrop aria-hidden="true" />
-      <header className="hero">
-        <div className="hero-content">
-          <div className="brand-mark"><Icon name="link" size={26} /></div>
-          <h1>みんなのリンク棚</h1>
-          <p>見つけたサイトを、みんなで共有。</p>
-        </div>
-        <div className="hero-art" aria-hidden="true"><span /><span /><span /></div>
-      </header>
-
       <SidebarProvider className="shelf-layout" shortcut={false}>
         <LinkDragContext onMove={moveLink}>
           {database && <FolderSidebar foldersById={foldersById} filter={filter} loading={foldersLoading} onSelect={changeFilter} onAdd={() => setFolderEditor({})} />}
           <SidebarInset>
             <section className="shelf" aria-labelledby="shelf-title" aria-busy={loading}>
               <header className="shelf-header">
-                <h2 id="shelf-title">{selectedFolder?.name ?? (filter === 'unfiled' ? 'フォルダーなし' : '共有リンク')}</h2>
+                <h1 id="shelf-title">{selectedFolder?.name ?? (filter === 'unfiled' ? 'フォルダーなし' : '共有リンク')}</h1>
                 {ownFolderSelected && <FolderActions folder={selectedFolder} editing={editing} onAddChild={(folder) => setFolderEditor({ parent_id: folder.id })} onEdit={setFolderEditor} onDelete={(folder) => openDelete('folder', folder)} />}
               </header>
               {database && (
                 <ShelfToolbar
-                  folders={folderOptions}
-                  filter={filter}
                   search={search}
                   editing={editing}
+                  columns={columns}
                   disabled={(loading || loadError) && links.length === 0}
-                  onSelect={changeFilter}
                   onSearch={changeSearch}
                   onToggleEditing={() => setEditing((active) => !active)}
+                  onColumnsChange={changeColumns}
                   onAdd={() => setEditor({ folder_id: selectedFolder?.id ?? null })}
                 />
               )}
@@ -421,7 +415,7 @@ function App() {
               <p className="feedback" role="status">{status}</p>
 
               {links.length > 0 && (
-                <ul className="link-grid">
+                <ul className="link-grid" data-fixed-columns={columns !== 'auto' || undefined} style={columns === 'auto' ? undefined : { '--links-per-row': columns }}>
                   {links.map((link) => (
                     <LinkCard key={link.id} link={link} folderName={folderPath(link.folder_id, foldersById)} mine={userId === link.owner_id} editing={editing} busy={moving} onEdit={setEditor} onDelete={(item) => openDelete('link', item)} />
                   ))}
@@ -450,7 +444,7 @@ function App() {
         </LinkDragContext>
       </SidebarProvider>
 
-      {editor && <LinkEditor link={editor} folders={folderOptions} onClose={() => setEditor(null)} onSaved={didSave} />}
+      {editor && <LinkEditor link={editor} folderName={folderPath(editor.folder_id, foldersById)} onClose={() => setEditor(null)} onSaved={didSave} />}
       {folderEditor && <FolderEditor folder={folderEditor} parentPath={!folderEditor.id && folderPath(folderEditor.parent_id, foldersById)} onClose={() => setFolderEditor(null)} onSaved={didSaveFolder} />}
       {removing && (
         <Dialog

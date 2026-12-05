@@ -1,12 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   DndContext, DragOverlay, KeyboardSensor, MeasuringStrategy, MouseSensor, TouchSensor,
   rectIntersection, useDraggable, useDroppable, useSensor, useSensors,
 } from '@dnd-kit/core';
-import { Button, SidebarMenuButton, useSidebar } from 'glisse';
+import { SidebarMenuButton, useSidebar } from 'glisse';
 import { Icon } from './icons.jsx';
 
 const measuring = { droppable: { strategy: MeasuringStrategy.Always } };
+const hold = { activationConstraint: { delay: 350, tolerance: 8 } };
+const keyboard = { keyboardCodes: { start: ['Space'], end: ['Space'], cancel: ['Escape'] } };
 
 function folderCollision(args) {
   const targets = args.droppableContainers.filter(({ data }) => data.current.folderId !== args.active.data.current.link.folder_id);
@@ -20,13 +22,33 @@ function folderCollision(args) {
 export function LinkDragContext({ children, onMove }) {
   const sidebar = useSidebar();
   const [dragged, setDragged] = useState(null);
+  const clickGuard = useRef(null);
   const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 7 } }),
-    useSensor(KeyboardSensor),
+    useSensor(MouseSensor, hold),
+    useSensor(TouchSensor, hold),
+    useSensor(KeyboardSensor, keyboard),
   );
 
-  function start({ active }) {
+  useEffect(() => () => clickGuard.current?.(), []);
+
+  function start({ active, activatorEvent }) {
+    const anchor = activatorEvent.target.closest?.('a[data-draggable-link]');
+    if (anchor && activatorEvent.type !== 'keydown') {
+      clickGuard.current?.();
+      // A browser can still follow the anchor after a hold that ends on it.
+      const release = () => {
+        window.removeEventListener('click', blockClick, true);
+        window.removeEventListener('pointerdown', release, true);
+        clickGuard.current = null;
+      };
+      const blockClick = (event) => {
+        if (event.detail > 0 && anchor.contains(event.target)) event.preventDefault();
+        release();
+      };
+      clickGuard.current = release;
+      window.addEventListener('click', blockClick, true);
+      window.addEventListener('pointerdown', release, { capture: true, once: true });
+    }
     setDragged(active.data.current.link);
     if (sidebar.isMobile) sidebar.setOpenMobile(true);
     else sidebar.setOpen(true);
@@ -68,21 +90,28 @@ export function LinkDragContext({ children, onMove }) {
   );
 }
 
-export function LinkDragHandle({ link, disabled }) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: `link-${link.id}`, data: { link }, disabled });
+export function LinkAnchor({ link, url, movable, children }) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: `link-${link.id}`, data: { link }, disabled: !movable, attributes: { role: 'link' },
+  });
+  if (!url) return <div className="invalid-link">{children}</div>;
+
   return (
-    <Button
-      {...attributes}
+    <a
+      {...(movable ? attributes : {})}
       {...listeners}
       ref={setNodeRef}
-      size="sm"
-      className="link-drag-handle"
+      className="link-target"
+      href={url}
+      rel="noreferrer"
+      draggable={movable ? false : undefined}
+      data-draggable-link={movable || undefined}
       data-dragging={isDragging || undefined}
-      icon={<Icon name="grip" />}
-      aria-label={`${link.title}をドラッグして移動`}
-      title="ドラッグしてフォルダーへ移動"
-      disabled={disabled}
-    />
+      aria-label={`${link.title}を開く`}
+      title={movable ? '長押ししてフォルダーへ移動' : undefined}
+    >
+      {children}
+    </a>
   );
 }
 
