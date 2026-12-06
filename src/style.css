@@ -55,6 +55,17 @@ a { color: inherit; }
 .folder-row-menu { min-width: 0; }
 .folder-tree .folder-row-menu > .lg-sidebar-menu-button { padding-inline-start: calc(8px + var(--folder-depth) * 10px); }
 .folder-branch:has(> .lg-sidebar-menu-disclosure) > .folder-row-menu > .lg-sidebar-menu-button { padding-inline-end: 30px; }
+.lg-context-menu-card[data-phase="open"] .lg-menu-content {
+  clip-path: none !important;
+  filter: none !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+.lg-context-menu-card[data-phase="open"] .lg-menu-surface {
+  height: 100% !important;
+  opacity: 1 !important;
+  width: 100% !important;
+}
 .folder-tree .lg-sidebar-menu-button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folder-tree [data-drop-ready="true"] { outline: 1px dashed var(--mark); outline-offset: -2px; }
 .folder-tree [data-drop-over="true"] { outline: 2px solid var(--mark); background: var(--lg-sidebar-selection); }
